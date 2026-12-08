@@ -32,9 +32,9 @@ namespace Voltide.Core
             _providers.Add(new EweadnProvider());
             _providers.Add(new EweadnA5ProProvider());
             _providers.Add(new DareuA950MouseProvider());
-            _providers.Add(new DareuA950Receiver1074Provider());
-            _providers.Add(new DareuA950WiredProvider());            // 有线 USB 260D:1084
-            _providers.Add(new DareuA950BluetoothProvider());        // 蓝牙 BLE 25A7:FA6C
+            _providers.Add(new DareuA950Receiver1074Provider());   // 2.4G 接收器 260D:1074
+            _providers.Add(new DareuA950WiredProvider());           // 有线 USB 260D:1084，同一套 17 字节帧
+            _providers.Add(new DareuA950BluetoothProvider());       // 蓝牙 BLE 25A7:FA6C（HOGP 系统电量属性）
             _providers.Add(new MchoseV9HeadsetProvider());
             _providers.Add(new MchoseK7MouseProvider());
             _providers.Add(new MchoseA5MouseProvider());
@@ -49,6 +49,24 @@ namespace Voltide.Core
             _providers.Add(new XiberiaT7Provider());
             _providers.Add(new DualSenseProvider());
             _providers.Add(new RapooProvider());
+            _providers.Add(new MchoseV7ProMouseProvider());
+            _providers.Add(new MchoseG87V3Provider());
+            _providers.Add(new KeychronM6Provider());
+            _providers.Add(new SteelSeriesNovaProvider());
+            _providers.Add(new AusdomProvider());
+            _providers.Add(new AtkKeyboardProvider());
+            _providers.Add(new XinmengProvider());
+            _providers.Add(new VkM3Provider());
+            _providers.Add(new InzoneH5Provider());
+            _providers.Add(new ZowieProvider());
+            _providers.Add(new AulaSc580SeProvider());
+            _providers.Add(new EweadnX87Provider());
+            _providers.Add(new FlydigiProvider());
+            _providers.Add(new VgnProvider());
+            _providers.Add(new LeadjoyProvider());
+            _providers.Add(new VgnProvider());
+            _providers.Add(new LeadjoyProvider());
+            _providers.Add(new LeadjoyProvider());
             _providers.Add(new RazerProvider());
             _providers.Add(new HeadsetProvider());
         }
@@ -122,6 +140,8 @@ namespace Voltide.Core
                 }
             }
 
+            // 同一只鼠标可能被多条链路同时认领（接收器插着 + 蓝牙连着 + 插了数据线），
+            // 按 有线 > 蓝牙 > 2.4G 只保留一条，其余 provider 原样保留。
             next = KeepOnePerDevice(next);
 
             lock (_lock)

@@ -55,6 +55,51 @@ namespace Voltide.Providers
     {
         private const ushort AtkVid = 0x373B;
         private const ushort A9AirPid = 0x1278;
+        /// <summary>
+        /// ATK 的 8K 接收器族共用同一套帧格式，靠 PID 区分型号。
+        /// 只认已实测过的 PID，其余一律不接管，避免把别的设备认成 ATK。
+        /// </summary>
+        private static bool IsKnownPid(ushort pid)
+        {
+            return pid == A9AirPid || pid == 0x1031 || pid == 0x101B || pid == 0x11A7 || pid == 0x103D;
+        }
+
+        private static string ModelFor(ushort pid)
+        {
+            switch (pid)
+            {
+                case 0x1031: return "F1 Extreme";
+                case 0x101B:
+                case 0x11A7:
+                case 0x103D: return "X1 ULTIMATE";
+                default: return "A9 AIR+";
+            }
+        }
+
+        private static string NameFor(ushort pid)
+        {
+            switch (pid)
+            {
+                case 0x1031: return "ATK 烈空 F1 Extreme";
+                case 0x101B:
+                case 0x11A7:
+                case 0x103D: return "ATK X1 Ultimate";
+                default: return "ATK A9 Air 大师+";
+            }
+        }
+
+        private static string ShortFor(ushort pid)
+        {
+            switch (pid)
+            {
+                case 0x1031: return "F1 EXT";
+                case 0x101B:
+                case 0x11A7:
+                case 0x103D: return "X1 ULT";
+                default: return "A9 AIR+";
+            }
+        }
+
         private const ushort VendorPage = 0xFF02;
 
         private const int FrameSize = 17;
@@ -77,7 +122,7 @@ namespace Voltide.Providers
             foreach (HidDeviceInfo h in all)
             {
                 if (h.VendorId != AtkVid) continue;
-                if (h.ProductId != A9AirPid) continue;       // 1262 is the headset dongle
+                if (!IsKnownPid(h.ProductId)) continue;      // 1262 is the headset dongle
                 if (h.UsagePage != VendorPage) continue;     // vendor collection
                 if (h.InputReportLength != FrameSize) continue;
                 if (h.OutputReportLength != FrameSize) continue;
@@ -93,9 +138,9 @@ namespace Voltide.Providers
                 DeviceInfo d = new DeviceInfo();
                 d.Id = "atk-" + kv.Key;
                 d.Brand = "ATK";
-                d.Model = "A9 AIR+";
-                d.Name = "ATK A9 Air 大师+";
-                d.ShortModel = "A9 AIR+";
+                d.Model = ModelFor(h.ProductId);
+                d.Name = NameFor(h.ProductId);
+                d.ShortModel = ShortFor(h.ProductId);
                 d.Kind = DeviceKind.Mouse;
                 d.VendorId = h.VendorId;
                 d.ProductId = h.ProductId;

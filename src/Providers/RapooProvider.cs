@@ -26,7 +26,26 @@ namespace Voltide.Providers
     public class RapooProvider : IDeviceProvider
     {
         private const ushort VendorId = 0x24AE;
-        private const ushort ProductId = 0x1411;
+        private const ushort ProductId = 0x1411;   // VT3S
+        // MK 系列组合接收器：多个型号共用同一 PID，产品名统一是 "Rapoo Gaming Device"，
+        // 无法得知具体型号，因此按规则退回设备类别名。
+        // MK 系列组合接收器：多个型号共用同一 PID，产品名统一是 "Rapoo Gaming Device"，
+        // 无法得知具体型号，因此按规则退回设备类别名。
+        private const ushort ComboPid = 0x1464;
+        // VT9：接收器 1414、有线直连 4614，两者都是 19 字节 0x07 帧。
+        // 数据来自 #63 评论区 @Hush-xv 的实测（macOS 读取），Windows 侧待复核。
+        private const ushort Vt9ReceiverPid = 0x1414;
+        private const ushort Vt9WiredPid = 0x4614;
+        // PR 作者提到过 4664，但没有对应的实测报文与型号，按类别名处理。
+        private const ushort UnverifiedPid = 0x4664;
+
+        /// <summary>按 PID 给出型号；型号不可知的接收器退回到设备类别名。</summary>
+        private static string ModelFor(ushort pid)
+        {
+            if (pid == ProductId) return "VT3S";
+            if (pid == Vt9ReceiverPid || pid == Vt9WiredPid) return "VT9";
+            return "Mouse";
+        }
         private const ushort VendorPage = 0xFF00;
         private const ushort VendorUsage = 0x0002;
         private const byte ReportId = 0x07;
@@ -60,9 +79,10 @@ namespace Voltide.Providers
                 DeviceInfo device = new DeviceInfo();
                 device.Id = "rapoo-" + hid.VendorId.ToString("X4") + ":" + hid.ProductId.ToString("X4");
                 device.Brand = "RAPOO";
-                device.Model = "VT3S";
-                device.ShortModel = "VT3S";
-                device.Name = "RAPOO VT3S";
+                string model = ModelFor(hid.ProductId);
+            device.Model = model;
+                device.ShortModel = model;
+                device.Name = "RAPOO " + model;
                 device.Kind = DeviceKind.Mouse;
                 device.VendorId = hid.VendorId;
                 device.ProductId = hid.ProductId;
@@ -218,7 +238,9 @@ namespace Voltide.Providers
         {
             return hid != null &&
                 hid.VendorId == VendorId &&
-                hid.ProductId == ProductId &&
+                (hid.ProductId == ProductId || hid.ProductId == ComboPid ||
+                 hid.ProductId == Vt9ReceiverPid || hid.ProductId == Vt9WiredPid ||
+                 hid.ProductId == UnverifiedPid) &&
                 hid.UsagePage == VendorPage &&
                 hid.Usage == VendorUsage &&
                 hid.InputReportLength >= PercentIndex + 1 &&

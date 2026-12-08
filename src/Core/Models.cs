@@ -50,6 +50,11 @@ namespace Voltide.Core
         /// keystrokes / mouse moves). The card stays on screen with its last value.
         /// </summary>
         public bool Sleeping;
+        /// <summary>
+        /// 设备明确回报"已充满"（接电且达到上限）。与 Charging 区分：
+        /// 部分设备在充满后会停止报充电位，只靠 Charging 会误显示为放电。
+        /// </summary>
+        public bool Full;
         public DateTime UpdatedAt;
         public string Error;
         public string Detail;         // extra line for the card, e.g. "2.4G"

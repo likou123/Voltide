@@ -52,15 +52,14 @@ namespace Voltide.Providers
             DeviceReading r = new DeviceReading();
             r.UpdatedAt = DateTime.Now;
             r.Level = BatteryLevel.Unknown;
-            // Without a USB data connection, charging from a wall charger
-            // cannot be distinguished from discharge by this protocol.
+            // 先根据 USB 连接初始化充电状态是否已知，再根据有效回复修正。
             r.ChargingKnown = d.IsCharging;
             try
             {
                 using (HidSession s = new HidSession(d.HidPath, 8, 0))
                 {
-                    // OemDrv.exe GetPower (0x496C20): report 9, command 9,
-                    // one-byte read; sum bytes 2..519 into byte 1.
+                    // 对应 OemDrv.exe 的 GetPower（0x496C20）：报告 ID 9、命令 9，读取 1 字节。
+                    // 第 1 字节为第 2..519 字节之和的低 8 位。
                     byte sequence = _sequence++;
                     byte[] query = new byte[520];
                     query[0] = 9;
@@ -78,13 +77,32 @@ namespace Voltide.Providers
                     if (!HidNative.HidD_GetFeature(s.Handle, reply, reply.Length) ||
                         reply[0] != 9 || reply[2] != 9 || reply[3] != 1 ||
                         reply[4] != 1 || reply[5] != sequence ||
-                        reply[6] != 1 || reply[7] != 0 || reply[8] > 100)
+                        reply[6] != 1 || reply[7] != 0)
                         throw new InvalidOperationException("未收到有效电量回复");
                     r.Raw = BitConverter.ToString(reply, 0, 16);
+
+                    // 鼠标没有独立的充电标识位：充电时不返回电量，电量字段改为 0xFF。
+                    // 因此把 0xFF 或 USB 有线连接视为充电，百分比留空，
+                    // 不采用接收器缓存的旧值，由界面以灰色显示历史读数。
+                    if (d.IsCharging || reply[8] == 0xFF)
+                    {
+                        r.Online = true;
+                        r.Charging = true;
+                        r.ChargingKnown = true;
+                        r.Detail = d.IsCharging ? "有线" : "2.4G";
+                        return r;
+                    }
+
+                    if (reply[8] > 100)
+                        throw new InvalidOperationException("未收到有效电量回复");
+
                     r.Percent = reply[8];
                     r.Level = BatteryMath.FromPercent(reply[8]);
+                    // 非 USB 连接且返回有效电量，按放电处理；
+                    // 插拔电源后接收器上报状态可能滞后一轮刷新。
+                    r.ChargingKnown = true;
                     r.Charging = d.IsCharging;
-                    r.Detail = d.IsCharging ? "USB 已连接（推定充电）" : "2.4G";
+                    r.Detail = d.IsCharging ? "有线" : "2.4G";
                     r.Online = true;
                 }
             }

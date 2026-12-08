@@ -36,6 +36,9 @@ namespace Voltide.Providers
     {
         private const int MaxSlots = 4;
 
+        /// <summary>飞智接收器：XInput 只会回「有线 / 满」，真实电量走 FlydigiProvider。</summary>
+        private const ushort FlydigiVid = 0x37D7;
+
         public string Name { get { return "XInput"; } }
 
         public List<DeviceInfo> Discover(List<HidDeviceInfo> catalog)
@@ -45,6 +48,16 @@ namespace Voltide.Providers
             for (int slot = 0; slot < MaxSlots; slot++)
             {
                 if (!XInputNative.Connected(slot)) continue;
+
+                // 有专用 HID 适配的手柄，跳过 XInput 卡，避免同一台设备出现两张。
+                // 飞智的接收器只会对 XInput 回「有线 / 满」，真实电量由 FlydigiProvider
+                // 从厂商报文读取；LEADJOY 同理（LeadjoyProvider 自己认领）。
+                ushort vid, pid;
+                if (XInputNative.Ids(slot, out vid, out pid) &&
+                    (LeadjoyProvider.Owns(vid, pid) || vid == FlydigiVid))
+                {
+                    continue;
+                }
 
                 DeviceInfo d = new DeviceInfo();
                 d.Id = "xinput-" + slot;
@@ -175,6 +188,32 @@ namespace Voltide.Providers
 
         [DllImport("XInput1_3.dll", EntryPoint = "XInputGetBatteryInformation")]
         private static extern uint GetBattery13(uint index, byte devType, out BatteryInfo info);
+
+        // 通过序号 108 调用未公开的 XInputGetCapabilitiesEx。
+        // 返回结构前 20 字节是 XINPUT_CAPABILITIES，随后依次是 VID、PID 和版本号。
+        [DllImport("XInput1_4.dll", EntryPoint = "#108")]
+        private static extern uint GetCapabilitiesEx14(uint one, uint index, uint flags, byte[] caps);
+
+        /// <summary>
+        /// 读取 XInput 槽位对应设备的 VID/PID；接口不可用或调用失败时返回 false。
+        /// 这是区分「真手柄」和「厂商接收器」的唯一手段——XInput 本身不给身份。
+        /// </summary>
+        internal static bool Ids(int slot, out ushort vid, out ushort pid)
+        {
+            vid = 0;
+            pid = 0;
+            byte[] caps = new byte[32];
+            try
+            {
+                if (GetCapabilitiesEx14(1, (uint)slot, 0, caps) != 0) return false;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+
+            vid = BitConverter.ToUInt16(caps, 20);
+            pid = BitConverter.ToUInt16(caps, 22);
+            return true;
+        }
 
         internal static bool Connected(int slot)
         {

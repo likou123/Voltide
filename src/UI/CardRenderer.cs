@@ -588,7 +588,10 @@ namespace Voltide.UI
                 // Charging outranks the other states: a wired device can report no percentage
                 // while charging, and calling that "asleep" was wrong.
                 if (r.Charging) t.Status = "电池充电中";
-                else if (r.Sleeping || !r.Online || !r.Percent.HasValue) t.Status = "设备休眠中";
+                // 在线却报不出电量：设备插着但协议不转发电池，或接收器只回"有线"。
+                // 这与休眠是两回事，必须排在休眠判断之前，否则会被 !Percent.HasValue 拦掉。
+                else if (r.Online && !r.Percent.HasValue) t.Status = "无电量上报";
+                else if (r.Sleeping || !r.Online) t.Status = "设备休眠中";
                 else if (!r.ChargingKnown) t.Status = "充电状态未知";
                 else t.Status = "电池放电中";
 

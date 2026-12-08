@@ -182,6 +182,10 @@ namespace Voltide.Providers
                     // Testing bit 0 is correct for both, and stops a battery-powered
                     // G304 (bit1 set) from reading as "charging".
                     r.Charging = (bat[5] & 0x01) != 0;
+                    // Both frames carry a real charge bit, so ChargingKnown is
+                    // trustworthy. Leaving it false made a discharging mouse read
+                    // "充电状态未知" on the card.
+                    r.ChargingKnown = true;
                     r.Detail = "HID++ 2.0";
                     r.Online = true;
                 }

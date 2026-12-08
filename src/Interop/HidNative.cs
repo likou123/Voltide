@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -231,6 +232,7 @@ namespace Voltide.Interop
         private IntPtr _handle;
         private IntPtr _evt;
         private int _inputLen;
+        private int _outputLen;
         private bool _closed;
 
         /// <summary>Raw handle, needed by providers that call HidD_SetFeature directly.</summary>
@@ -248,6 +250,7 @@ namespace Voltide.Interop
         public HidSession(string path, int inputLen, int outputLen, bool readOnly)
         {
             _inputLen = inputLen;
+            _outputLen = outputLen;
             uint access = readOnly
                 ? HidNative.GENERIC_READ
                 : (HidNative.GENERIC_READ | HidNative.GENERIC_WRITE);
@@ -326,6 +329,137 @@ namespace Voltide.Interop
             byte[] res = new byte[read];
             Array.Copy(buf, res, res.Length);
             return res;
+        }
+
+        /// <summary>
+        /// Arms an input report before sending the output report. Some receivers,
+        /// notably the EWEADN X87 dongle, only deliver a reply to a read that was
+        /// already pending when the command is written.
+        /// </summary>
+        public byte[] WriteWithPendingRead(byte[] report, int timeoutMs)
+        {
+            return WriteWithPendingRead(report, timeoutMs, null);
+        }
+
+        /// <summary>
+        /// Repeatedly reads input reports after one command until a report is
+        /// accepted. This keeps unrelated notifications or late replies from
+        /// consuming the command's response window.
+        /// </summary>
+        public byte[] WriteWithPendingRead(byte[] report, int timeoutMs, Func<byte[], bool> accept)
+        {
+            if (_closed || report == null || _inputLen <= 0 || _outputLen <= 0) return null;
+
+            byte[] output = new byte[_outputLen];
+            Array.Copy(report, output, Math.Min(report.Length, output.Length));
+
+            Stopwatch clock = Stopwatch.StartNew();
+            byte[] first = WriteWithPendingReadCore(output, timeoutMs);
+            if (first == null) return null;
+            if (accept == null || accept(first)) return first;
+
+            while (true)
+            {
+                int remaining = timeoutMs - (int)clock.ElapsedMilliseconds;
+                if (remaining <= 0) return null;
+
+                byte[] next = Read(Math.Min(remaining, 250));
+                if (next == null) return null;
+                if (accept(next)) return next;
+            }
+        }
+
+        private byte[] WriteWithPendingReadCore(byte[] output, int timeoutMs)
+        {
+            byte[] input = new byte[_inputLen];
+
+            IntPtr readEvent = HidNative.CreateEvent(IntPtr.Zero, true, false, IntPtr.Zero);
+            IntPtr writeEvent = HidNative.CreateEvent(IntPtr.Zero, true, false, IntPtr.Zero);
+            if (readEvent == IntPtr.Zero || writeEvent == IntPtr.Zero)
+            {
+                if (readEvent != IntPtr.Zero) HidNative.CloseHandle(readEvent);
+                if (writeEvent != IntPtr.Zero) HidNative.CloseHandle(writeEvent);
+                return null;
+            }
+
+            HidNative.OVERLAPPED readOv = new HidNative.OVERLAPPED();
+            HidNative.OVERLAPPED writeOv = new HidNative.OVERLAPPED();
+            readOv.hEvent = readEvent;
+            writeOv.hEvent = writeEvent;
+
+            int read = 0;
+            int written = 0;
+            bool readPending = false;
+            bool readDone = false;
+            bool writePending = false;
+            bool writeDone = false;
+
+            try
+            {
+                bool readOk = HidNative.ReadFile(_handle, input, input.Length, out read, ref readOv);
+                if (!readOk)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != HidNative.ERROR_IO_PENDING) return null;
+                    readPending = true;
+                }
+                else
+                {
+                    readDone = true;
+                }
+
+                bool writeOk = HidNative.WriteFile(_handle, output, output.Length, out written, ref writeOv);
+                if (!writeOk)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != HidNative.ERROR_IO_PENDING) return null;
+                    writePending = true;
+                }
+                else
+                {
+                    writeDone = true;
+                }
+
+                if (readPending)
+                {
+                    if (HidNative.WaitForSingleObject(readEvent, (uint)Math.Max(1, timeoutMs)) != 0)
+                        return null;
+                    if (!HidNative.GetOverlappedResult(_handle, ref readOv, out read, false)) return null;
+                    readDone = true;
+                }
+
+                if (writePending)
+                {
+                    if (HidNative.WaitForSingleObject(writeEvent, 250) == 0)
+                    {
+                        if (HidNative.GetOverlappedResult(_handle, ref writeOv, out written, false))
+                            writeDone = true;
+                    }
+                }
+
+                if (!readDone || read <= 0) return null;
+                byte[] result = new byte[read];
+                Array.Copy(input, result, result.Length);
+                return result;
+            }
+            finally
+            {
+                if (readPending && !readDone)
+                {
+                    HidNative.CancelIoEx(_handle, ref readOv);
+                    HidNative.GetOverlappedResult(_handle, ref readOv, out read, true);
+                }
+                if (writePending && !writeDone)
+                {
+                    HidNative.CancelIoEx(_handle, ref writeOv);
+                    HidNative.GetOverlappedResult(_handle, ref writeOv, out written, true);
+                }
+
+                HidNative.CloseHandle(readEvent);
+                HidNative.CloseHandle(writeEvent);
+                GC.KeepAlive(readOv);
+                GC.KeepAlive(writeOv);
+            }
         }
 
         public void Flush(int idleMs)
